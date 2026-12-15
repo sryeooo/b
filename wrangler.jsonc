@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers (static assets): the whole site is just the files in ./dist, no Worker code needed.
+  // Deploy:  npm run deploy   (or automatically from GitHub — see .github/workflows/deploy.yml and the README)
+  "name": "sryeooo-blog",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"   // unknown URL → serves dist/404.html with a real 404 status
+  }
+}

@@ -1,0 +1,13 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCategories } from '../../lib/posts';
+import { url } from '../../lib/url';
+const cats = await getCategories();
+---
+<Base title="Categories" description="Browse articles by category." path="categories/">
+  <ul class="breadcrumb no-copy"><li><a href={url('')}>Home</a></li><li>Categories</li></ul>
+  <h1 class="page-title">Categories</h1>
+  <p class="lede">{cats.length} {cats.length === 1 ? 'category' : 'categories'}.</p>
+  {cats.length === 0 ? <p class="empty">Nothing here yet.</p> :
+  <ul class="term-grid">{cats.map((c) => <li><a class="term-card" href={url(`categories/${c.slug}/`)}>{c.name}<span class="n">{c.count} {c.count === 1 ? 'post' : 'posts'}</span></a></li>)}</ul>}
+</Base>

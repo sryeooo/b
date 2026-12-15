@@ -1,0 +1,160 @@
+---
+import { SITE } from '../config';
+import { url } from '../lib/url';
+const tracks = SITE.music.map((t) => ({ title: t.title, src: url(t.src) }));
+---
+<!-- transition:persist keeps this exact element (and its <audio>) alive while you move between pages → the music never stops. -->
+<div class="music-bar no-copy" id="music" role="region" aria-label="Music player" data-tracks={JSON.stringify(tracks)} transition:persist="music">
+  <button type="button" id="m-prev" aria-label="Previous track"><img src={url('px/c-prev.png')} alt="" /></button>
+  <button type="button" id="m-play" aria-label="Play"><img id="m-play-img" src={url('px/c-play.png')} alt="" data-play={url('px/c-play.png')} data-pause={url('px/c-pause.png')} /></button>
+  <button type="button" id="m-next" aria-label="Next track"><img src={url('px/c-next.png')} alt="" /></button>
+  <button type="button" class="m-title" id="m-title" aria-haspopup="dialog" aria-expanded="false" aria-controls="m-panel" title="Open the music player">
+    <img class="m-note" src={url('px/i-note.png')} alt="" /><span id="m-title-text">{tracks.length ? '…' : 'no music yet'}</span><span class="m-caret" aria-hidden="true">▾</span>
+  </button>
+  <span id="m-time">0:00</span>
+  <input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="Seek" />
+  <span id="m-dur">0:00</span>
+  <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+  <img class="m-spk" src={url('px/c-spk.png')} alt="" />
+  <input type="range" id="m-vol" min="0" max="100" value="60" aria-label="Volume" />
+  <audio id="m-audio" preload="none"></audio>
+
+  <!-- Full player: opens when you click the track title -->
+  <section class="m-panel" id="m-panel" role="dialog" aria-label="Music player" hidden>
+    <header class="mp-head"><span>♪ MUSIC PLAYER</span><button type="button" id="mp-close" aria-label="Close player">✕</button></header>
+    <div class="mp-now">
+      <div class="mp-disc" id="mp-disc" aria-hidden="true"><img src={url('px/i-note.png')} alt="" /></div>
+      <div class="mp-info">
+        <div class="mp-label" id="mp-index">TRACK 0 / 0</div>
+        <div class="mp-name" id="mp-name" dir="auto">—</div>
+        <div class="mp-lcd"><span id="mp-time">0:00</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="mp-dur">0:00</span></div>
+      </div>
+    </div>
+    <input type="range" id="mp-seek" min="0" max="1000" value="0" aria-label="Seek" />
+    <div class="mp-ctrl">
+      <button type="button" id="mp-shuf" class="tog" aria-pressed="false" title="Shuffle">SHUF</button>
+      <button type="button" id="mp-prev" aria-label="Previous track"><img src={url('px/c-prev.png')} alt="" /></button>
+      <button type="button" id="mp-play" class="big" aria-label="Play"><img id="mp-play-img" src={url('px/c-play.png')} alt="" /></button>
+      <button type="button" id="mp-next" aria-label="Next track"><img src={url('px/c-next.png')} alt="" /></button>
+      <button type="button" id="mp-loop" class="tog" aria-pressed="false" title="Repeat: off">LOOP</button>
+    </div>
+    <div class="mp-vol"><button type="button" id="mp-mute" aria-label="Mute"><img src={url('px/c-spk.png')} alt="" /></button><input type="range" id="mp-vol" min="0" max="100" value="60" aria-label="Volume" /><span id="mp-vol-n">60</span></div>
+    <h3 class="mp-list-title">PLAYLIST <span id="mp-count">0</span></h3>
+    <ol class="mp-list" id="mp-list" aria-label="Playlist"></ol>
+    <p class="mp-empty" id="mp-empty" hidden>No songs yet ♪<br />Drop <b>.mp3</b> files into <b>public/music</b> and rebuild.</p>
+  </section>
+</div>
+
+<script>
+  const bar = document.getElementById('music')!;
+  const tracks: { title: string; src: string; dur?: number }[] = JSON.parse(bar.dataset.tracks || '[]');
+  const $ = (id: string) => document.getElementById(id)!;
+  const a = $('m-audio') as HTMLAudioElement;
+  const fmt = (s: number) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
+  const panel = $('m-panel'), titleBtn = $('m-title'), list = $('mp-list');
+  // assigned further down when there are tracks (a function declared inside the `if` below is block-scoped in a module,
+  // so open() could not see it → "loadDurations is not defined" every time the player was opened)
+  let loadDurations: () => void = () => {};
+  const seeks = [$('m-seek'), $('mp-seek')] as HTMLInputElement[], vols = [$('m-vol'), $('mp-vol')] as HTMLInputElement[];
+  const playImgs = [$('m-play-img'), $('mp-play-img')] as HTMLImageElement[];
+  const playBtns = [$('m-play'), $('mp-play')];
+
+  // ── panel open / close
+  const open = (on: boolean) => {
+    panel.hidden = !on; titleBtn.setAttribute('aria-expanded', String(on)); bar.classList.toggle('open', on);
+    if (on) { loadDurations(); (list.querySelector('.cur') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' }); }
+  };
+  titleBtn.addEventListener('click', () => open(panel.hidden));
+  $('mp-close').addEventListener('click', () => { open(false); titleBtn.focus(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { open(false); titleBtn.focus(); } });
+  document.addEventListener('click', (e) => { if (!panel.hidden && !bar.contains(e.target as Node)) open(false); });
+
+  $('mp-count').textContent = String(tracks.length);
+  $('mp-empty').hidden = tracks.length > 0;
+
+  if (tracks.length) {
+    // ── persisted settings (volume, shuffle, repeat) + resume after a full reload
+    let i = 0, shuffle = false, loop: 'off' | 'all' | 'one' = 'off', resume = 0, wasPlaying = false, vol = 60;
+    try { const s = JSON.parse(localStorage.getItem('music-prefs') || 'null'); if (s) { vol = s.v ?? 60; shuffle = !!s.sh; loop = s.lp ?? 'off'; } } catch {}
+    try { const st = JSON.parse(sessionStorage.getItem('music') || 'null'); if (st) { i = st.i % tracks.length; resume = st.t || 0; wasPlaying = !!st.p; } } catch {}
+    let history: number[] = [];
+
+    const setVol = (v: number) => { vol = v; a.volume = v / 100; vols.forEach((x) => (x.value = String(v))); $('mp-vol-n').textContent = String(v); };
+    setVol(vol);
+
+    const drawList = () => {
+      list.innerHTML = '';
+      tracks.forEach((t, n) => {
+        const li = document.createElement('li');
+        const b = document.createElement('button'); b.type = 'button';
+        b.innerHTML = `<span class="n">${String(n + 1).padStart(2, '0')}</span><span class="t"></span><span class="d">${t.dur ? fmt(t.dur) : '--:--'}</span>`;
+        (b.querySelector('.t') as HTMLElement).textContent = t.title;
+        b.addEventListener('click', () => (n === i ? (a.paused ? a.play() : a.pause()) : load(n, 0, true)));
+        li.appendChild(b); list.appendChild(li);
+      });
+      mark();
+    };
+    const mark = () => [...list.children].forEach((li, n) => { li.classList.toggle('cur', n === i); li.classList.toggle('on', n === i && !a.paused); });
+    let durDone = false;
+    loadDurations = () => {
+      if (durDone) return; durDone = true;
+      // one file at a time (opening the list used to request the metadata of EVERY song at once)
+      let n = 0;
+      const step = () => {
+        if (n >= tracks.length) return;
+        const k = n++, t = tracks[k], x = new Audio(); x.preload = 'metadata';
+        const done = () => { x.removeAttribute('src'); x.load(); step(); };
+        x.addEventListener('loadedmetadata', () => { t.dur = x.duration; const d = list.children[k]?.querySelector('.d'); if (d) d.textContent = fmt(x.duration); done(); }, { once: true });
+        x.addEventListener('error', done, { once: true });
+        x.src = t.src;
+      };
+      step();
+    };
+
+    const load = (n: number, t = 0, play = false) => {
+      i = (n + tracks.length) % tracks.length; a.src = tracks[i].src;
+      $('m-title-text').textContent = `${i + 1}/${tracks.length} ${tracks[i].title}`;
+      $('mp-name').textContent = tracks[i].title; $('mp-index').textContent = `TRACK ${i + 1} / ${tracks.length}`;
+      $('m-dur').textContent = $('mp-dur').textContent = '0:00';
+      a.currentTime = t; mark(); if (play) a.play().catch(() => {});
+    };
+    const next = (dir: 1 | -1, auto = false) => {
+      if (dir === -1) { if (a.currentTime > 3 || !history.length) return load(i, 0, true); return load(history.pop()!, 0, true); }
+      history.push(i); if (history.length > 50) history.shift();
+      if (shuffle && tracks.length > 1) { let n; do n = Math.floor(Math.random() * tracks.length); while (n === i); return load(n, 0, true); }
+      if (auto && loop === 'off' && i === tracks.length - 1) { load(0, 0, false); return; } // end of list: stop
+      load(i + 1, 0, true);
+    };
+
+    drawList(); load(i);
+    a.addEventListener('loadedmetadata', () => { if (resume) { a.currentTime = resume; resume = 0; } $('m-dur').textContent = $('mp-dur').textContent = fmt(a.duration); });
+    if (wasPlaying) a.play().catch(() => {}); // browsers may block this until the first click
+    const toggle = () => (a.paused ? a.play().catch(() => {}) : a.pause());
+    playBtns.forEach((b) => b.addEventListener('click', toggle));
+    const sync = (p: boolean) => { playImgs.forEach((im) => (im.src = p ? $('m-play-img').dataset.pause! : $('m-play-img').dataset.play!)); bar.classList.toggle('playing', p); playBtns.forEach((b) => b.setAttribute('aria-label', p ? 'Pause' : 'Play')); mark(); };
+    a.addEventListener('play', () => sync(true)); a.addEventListener('pause', () => sync(false));
+    $('m-prev').addEventListener('click', () => next(-1)); $('mp-prev').addEventListener('click', () => next(-1));
+    $('m-next').addEventListener('click', () => next(1)); $('mp-next').addEventListener('click', () => next(1));
+    a.addEventListener('ended', () => (loop === 'one' ? (a.currentTime = 0, a.play()) : next(1, true)));
+    a.addEventListener('timeupdate', () => {
+      const t = fmt(a.currentTime); $('m-time').textContent = $('mp-time').textContent = t;
+      if (a.duration) seeks.forEach((s) => (s.value = String((a.currentTime / a.duration) * 1000)));
+    });
+    seeks.forEach((s) => s.addEventListener('input', () => { if (a.duration) a.currentTime = (+s.value / 1000) * a.duration; }));
+    vols.forEach((v) => v.addEventListener('input', () => { setVol(+v.value); saveP(); }));
+    let lastVol = 60;
+    $('mp-mute').addEventListener('click', () => { if (vol > 0) { lastVol = vol; setVol(0); } else setVol(lastVol || 60); saveP(); });
+
+    const $sh = $('mp-shuf'), $lp = $('mp-loop');
+    const paintModes = () => { $sh.setAttribute('aria-pressed', String(shuffle)); $lp.setAttribute('aria-pressed', String(loop !== 'off')); $lp.textContent = loop === 'one' ? 'LOOP 1' : 'LOOP'; $lp.title = `Repeat: ${loop}`; };
+    $sh.addEventListener('click', () => { shuffle = !shuffle; paintModes(); saveP(); });
+    $lp.addEventListener('click', () => { loop = loop === 'off' ? 'all' : loop === 'all' ? 'one' : 'off'; paintModes(); saveP(); });
+    paintModes();
+
+    function saveP() { try { localStorage.setItem('music-prefs', JSON.stringify({ v: vol, sh: shuffle, lp: loop })); } catch {} }
+    const saveS = () => { try { sessionStorage.setItem('music', JSON.stringify({ i, t: a.currentTime, p: !a.paused })); } catch {} };
+    setInterval(saveS, 1000); addEventListener('pagehide', saveS);
+  } else {
+    $('m-title-text').textContent = 'no music yet';
+  }
+</script>

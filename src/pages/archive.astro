@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../config';
+import { getPosts } from '../lib/posts';
+import { url } from '../lib/url';
+import { yearOf, monthOf, formatMonth, formatDate, toIso } from '../lib/dates';
+const posts = await getPosts();
+---
+<Base title="Archive" description="Every article, grouped by year and month." path="archive/">
+  <div class="page-top">
+    <h1 class="page-title">Archive</h1>
+    <span class="count">{posts.length} {posts.length === 1 ? 'article' : 'articles'}</span>
+  </div>
+  {posts.length === 0 && <p class="empty">Nothing here yet.</p>}
+  <ul class="archive-list" id="arch" data-per-page={SITE.archivePerPage}>
+    {posts.map((p) => (
+      <li data-y={yearOf(p.publishedAt)} data-m={formatMonth(p.publishedAt)}><time datetime={toIso(p.publishedAt)}>{formatDate(p.publishedAt)}</time><a href={url(p.url)} dir="auto">{p.title}</a><a class="cat" href={url(`categories/${p.categorySlug}/`)}>{p.category}</a></li>
+    ))}
+  </ul>
+  <nav class="pagination" id="pager" aria-label="Pagination"></nav>
+</Base>
+
+<script>
+  import { onPage, paginateStatic } from '../scripts/pager';
+  onPage(() => {
+    const l = document.getElementById('arch'); const n = document.getElementById('pager');
+    if (!l || !n) return;
+    // year / month headings are added in front of the rows that are visible on the current page
+    paginateStatic(l, n, +l.dataset.perPage!, (shown) => {
+      l.querySelectorAll('.arch-head').forEach((e) => e.remove());
+      let y = '', m = '';
+      for (const li of shown) {
+        if (li.dataset.y !== y || li.dataset.m !== m) {
+          y = li.dataset.y!; m = li.dataset.m!;
+          const h = document.createElement('li'); h.className = 'arch-head'; h.textContent = m;
+          l.insertBefore(h, li);
+        }
+      }
+    });
+  });
+</script>

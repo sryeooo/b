@@ -1,0 +1,48 @@
+# Builds the site and deploys it to Cloudflare Workers (static assets).
+#   • on every push to main          → new article / edit goes live in ~1-2 minutes
+#   • every hour (cron)              → "scheduled" articles go live when their publish time has passed
+#   • "Run workflow" button (Actions)→ manual deploy
+#
+# One-time setup (details: README, section "Deploy"):
+#   GitHub repo → Settings → Secrets and variables → Actions
+#     Secrets:   CLOUDFLARE_API_TOKEN   (token with "Edit Cloudflare Workers" permission)
+#                CLOUDFLARE_ACCOUNT_ID
+#     Variables: SITE_URL               (final address, e.g. https://blog.example.com — used for canonical, RSS, sitemap, OG)
+#                SITE_TIMEZONE          (optional, e.g. Etc/GMT-1)
+#
+# Private repo and worried about free Actions minutes? Change the cron to '0 */6 * * *' or delete the schedule block
+# (then scheduled articles only appear on the next push).
+name: Deploy to Cloudflare
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # full history: "updated" dates come from git
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_TIMEZONE: ${{ vars.SITE_TIMEZONE }}
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

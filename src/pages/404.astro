@@ -1,0 +1,68 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url';
+// The 404 page always lives in the dark: a deep, quiet void where the mascot is lost with you.
+const lines = [
+  '…huh? where did the page go?',
+  'it was right here… I swear. (・_・;)',
+  '404. nothing lives here. only the void…',
+  "it's a little dark, isn't it? stay close to me, ok?",
+  "come on — let's go back before the lights go out ♡",
+];
+---
+<Base title="Page not found" noindex path="404.html" forceTheme="dark">
+  <section class="void" aria-labelledby="err-title">
+    <div class="void-stars" aria-hidden="true"></div>
+    <div class="void-fog" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <div class="void-404 no-copy" aria-hidden="true"><span>4</span><span class="o"><i></i></span><span>4</span></div>
+    <h1 id="err-title" class="sr-only">404 — page not found</h1>
+
+    <div class="void-scene">
+      <div class="void-mascot no-copy" id="void-mascot" aria-hidden="true">
+        <img src={url('px/mascot-1x.png')} alt="" width="52" height="60" draggable="false" />
+        <span class="shadow"></span>
+      </div>
+      <button type="button" class="void-say" id="say" data-lines={JSON.stringify(lines)} aria-live="polite">
+        <span class="txt" id="say-txt">{lines[0]}</span><span class="more" aria-hidden="true">▼</span>
+      </button>
+    </div>
+
+    <p class="void-actions">
+      <a class="btn" href={url('')}>Back home</a>
+      <a class="btn ghost" href={url('blog/')}>Recent posts</a>
+      <a class="btn ghost" href={url('search/')}>Search</a>
+    </p>
+  </section>
+</Base>
+
+<script>
+  import { onPage } from '../scripts/pager';
+  // little typewriter dialogue: click the bubble (or the mascot) for the next line
+  function init() {
+    const say = document.getElementById('say');
+    if (!say || say.dataset.ready) return;
+    say.dataset.ready = '1';
+    const lines: string[] = JSON.parse(say.dataset.lines || '[]');
+    const txt = document.getElementById('say-txt')!;
+    const mascot = document.getElementById('void-mascot')!;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let n = 0, timer = 0;
+    const type = (s: string) => {
+      clearInterval(timer); say.classList.remove('done');
+      if (still) { txt.textContent = s; say.classList.add('done'); return; }
+      let k = 0; txt.textContent = '';
+      timer = window.setInterval(() => { txt.textContent = s.slice(0, ++k); if (k >= s.length) { clearInterval(timer); say.classList.add('done'); } }, 38);
+    };
+    const advance = () => {
+      if (!say.classList.contains('done')) { clearInterval(timer); txt.textContent = lines[n]; say.classList.add('done'); return; } // first click finishes the line
+      n = (n + 1) % lines.length; type(lines[n]);
+      mascot.classList.remove('hop'); void mascot.offsetWidth; mascot.classList.add('hop');
+    };
+    say.addEventListener('click', advance); mascot.addEventListener('click', advance);
+    // auto-advance gently if nobody clicks
+    const auto = window.setInterval(() => { if (!document.body.contains(say)) { clearInterval(auto); clearInterval(timer); return; } if (say.classList.contains('done') && n < lines.length - 1) advance(); }, 3800);
+    type(lines[0]);
+  }
+  onPage(init);
+</script>

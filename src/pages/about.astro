@@ -1,0 +1,26 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../config';
+import { url } from '../lib/url';
+import { getPosts, getCategories, getTags } from '../lib/posts';
+const posts = await getPosts();
+---
+<Base title="About" description={SITE.author.bio} path="about/">
+  <ul class="breadcrumb no-copy"><li><a href={url('')}>Home</a></li><li>About</li></ul>
+  <h1 class="page-title">About</h1>
+  <section class="about-card" aria-labelledby="intro-title">
+    <img class="about-mascot no-copy" src={url('px/mascot-1x.png')} alt="" width="104" height="120" />
+    <div>
+      <h2 id="intro-title" style="margin-top:0">Intro</h2>
+      <p style="margin:0">{SITE.author.bio}</p>
+      <p style="margin:.75rem 0 0;color:var(--muted)">{posts.length} articles · {(await getCategories()).length} categories · {(await getTags()).length} tags</p>
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>Elsewhere</h2></div>
+    <ul class="chips">
+      {SITE.social.map((s) => <li><a class="chip" href={s.href} rel="me noopener">{s.name}</a></li>)}
+      <li><a class="chip" href={url('rss.xml')}>RSS feed</a></li>
+    </ul>
+  </section>
+</Base>

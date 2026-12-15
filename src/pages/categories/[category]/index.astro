@@ -1,0 +1,23 @@
+---
+import Base from '../../../layouts/Base.astro';
+import PostCard from '../../../components/PostCard.astro';
+import { getCategories, type Term } from '../../../lib/posts';
+import { url } from '../../../lib/url';
+import { SITE } from '../../../config';
+export async function getStaticPaths() {
+  return (await getCategories()).map((term) => ({ params: { category: term.slug }, props: { term } }));
+}
+const { term } = Astro.props as { term: Term };
+---
+<Base title={`Category: ${term.name}`} description={`${term.count} articles in ${term.name}.`} path={`categories/${term.slug}/`} rss={{ title: `${term.name} — RSS`, href: url(`categories/${term.slug}/rss.xml`) }}>
+  <ul class="breadcrumb no-copy"><li><a href={url('')}>Home</a></li><li><a href={url('categories/')}>Categories</a></li><li>{term.name}</li></ul>
+  <h1 class="page-title">{term.name}</h1>
+  <p class="lede">{term.count} {term.count === 1 ? 'article' : 'articles'}, newest first. · <a href={url(`categories/${term.slug}/rss.xml`)}>RSS for this category</a></p>
+  <ul class="cards" id="cards" data-per-page={SITE.postsPerPage}>{term.posts.map((p) => <PostCard post={p} />)}</ul>
+  <nav class="pagination" id="pager" aria-label="Pagination"></nav>
+</Base>
+
+<script>
+  import { onPage, paginateStatic } from '../../../scripts/pager';
+  onPage(() => { const l = document.getElementById('cards'); const n = document.getElementById('pager'); if (l && n) paginateStatic(l, n, +l.dataset.perPage!); });
+</script>

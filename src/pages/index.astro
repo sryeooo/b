@@ -1,0 +1,48 @@
+---
+import Base from '../layouts/Base.astro';
+import PostCard from '../components/PostCard.astro';
+import { SITE } from '../config';
+import { getPosts, getCategories, getTags } from '../lib/posts';
+import { url, absUrl } from '../lib/url';
+
+const posts = await getPosts();                                              // public only, newest first
+const latest = posts.slice(0, SITE.homeLatestCount);                         // ONLY the newest published post
+const featured = posts.filter((p) => p.featured).slice(0, SITE.homeFeaturedCount); // 2 hand-picked posts
+const tagCount = (await getTags()).length;
+const catCount = (await getCategories()).length;
+---
+<Base path="" jsonLd={{ '@context': 'https://schema.org', '@type': 'WebSite', name: SITE.title, url: absUrl('', Astro.site), description: SITE.description, inLanguage: SITE.lang }}>
+  <section class="hero" aria-labelledby="intro-title">
+    <p class="kaomoji" aria-hidden="true">(๑˃ᴗ˂)ﻭ ♡ ようこそ！</p>
+    <h1 id="intro-title">Welcome to <span>{SITE.title}</span>!</h1>
+    <p class="hero-bio">{SITE.author.bio}</p>
+    <div class="hero-row">
+      <div class="hero-actions">
+        <a class="btn" href={url('blog/')}>Browse all posts →</a>
+        <a class="btn ghost" href={url('about/')}>About me</a>
+      </div>
+      <div class="hero-stats" aria-label="Blog at a glance">
+        <span class="stat"><b>{posts.length}</b> Articles</span>
+        <span class="stat"><b>{catCount}</b> Categories</span>
+        <span class="stat"><b>{tagCount}</b> Tags</span>
+      </div>
+    </div>
+  </section>
+
+  {featured.length > 0 && (
+    <section class="section" aria-labelledby="featured-title">
+      <div class="section-head"><h2 id="featured-title">Featured!</h2></div>
+      <ul class="cards feature">{featured.map((p, i) => <PostCard post={p} eager={i < 2} isNew={false} />)}</ul>
+    </section>
+  )}
+
+  <section class="section" aria-labelledby="recent-title">
+    <div class="section-head">
+      <h2 id="recent-title">Latest post</h2>
+      <a class="btn small" href={url('blog/')}>Recent posts →</a>
+    </div>
+    {latest.length === 0 ? <p class="empty">No published articles yet.</p> : <ul class="cards one">{latest.map((p) => <PostCard post={p} row isNew={true} />)}</ul>}
+  </section>
+
+  {SITE.note && <aside class="note" aria-label="Note"><p>{SITE.note}</p></aside>}
+</Base>

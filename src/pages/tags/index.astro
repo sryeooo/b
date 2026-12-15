@@ -1,0 +1,17 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getTags } from '../../lib/posts';
+import { url } from '../../lib/url';
+const tags = await getTags();
+const max = Math.max(1, ...tags.map((t) => t.count));
+const sorted = [...tags].sort((a, b) => a.name.localeCompare(b.name));
+---
+<Base title="Tags" description="Browse articles by tag." path="tags/">
+  <ul class="breadcrumb no-copy"><li><a href={url('')}>Home</a></li><li>Tags</li></ul>
+  <h1 class="page-title">Tags</h1>
+  <p class="lede">{tags.length} {tags.length === 1 ? 'tag' : 'tags'}.</p>
+  {tags.length === 0 ? <p class="empty">Nothing here yet.</p> :
+  <ul class="tag-cloud">{sorted.map((t) => (
+    <li><a class="chip" style={`font-size:${(0.85 + (t.count / max) * 0.6).toFixed(2)}rem`} href={url(`tags/${t.slug}/`)}>#{t.name} <span class="n">{t.count}</span></a></li>
+  ))}</ul>}
+</Base>

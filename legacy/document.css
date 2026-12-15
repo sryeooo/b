@@ -1,0 +1,28 @@
+.div-section-container{
+    margin-left: 20px;
+    margin-right: 20px;
+}
+.section-container{
+    border-bottom: 2px solid #fba6a6;
+}
+.article-header-tag{
+    color:#2286ff;
+}
+.article-header-tag a{
+    text-decoration: none;
+    color:#2286ff;
+}
+.article-header-tag a:hover{
+    text-decoration: underline dashed 1px rgb(0, 115, 255);
+}
+.URL-ul{
+    list-style-type: none;
+    display: flex;
+    padding: 0;
+}
+.URL-ul li{
+    margin-left: 4px;
+}
+.URL-ul li a{
+    text-decoration: none;
+}

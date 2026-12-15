@@ -1,0 +1,37 @@
+---
+import { Image } from 'astro:assets';
+import type { Post } from '../lib/posts';
+import { SITE } from '../config';
+import { BUILD_TIME } from '../lib/posts';
+import { url } from '../lib/url';
+import { formatDate, toIso } from '../lib/dates';
+
+interface Props { post: Post; eager?: boolean; row?: boolean; isNew?: boolean }
+const { post, eager = false, row = false, isNew } = Astro.props;
+const cover = post.entry.data.cover;
+const initial = [...post.title][0] ?? '•';
+const ph = [...post.slug].reduce((a, c) => a + c.charCodeAt(0), 0) % 5;
+const search = [post.title, post.description, post.category, ...post.tags.map((t) => t.name)].join(' ').toLowerCase();
+// NEW badge: explicit prop wins, otherwise "published within the last N days"
+const fresh = isNew ?? (+BUILD_TIME - +post.publishedAt < SITE.newDays * 86400000);
+---
+<li class={`card${row ? ' row' : ''}`} data-title={post.title.toLowerCase()} data-date={+post.publishedAt} data-cat={post.categorySlug}
+    data-tags={post.tags.map((t) => t.slug).join(' ')} data-search={search}>
+  <a class="card-cover" href={url(post.url)} tabindex="-1" aria-hidden="true">
+    {cover
+      /* any image format works (jpg, png, webp, avif, gif, svg…): it is cropped to 16:9 at build time */
+      ? <Image src={cover} alt="" width={480} height={270} fit="cover" loading={eager ? 'eager' : 'lazy'} decoding="async" />
+      : <span class={`ph ph-${ph}`}>{initial}</span>}
+    {fresh && <b class="new-badge">NEW!</b>}
+  </a>
+  <div class="card-body">
+    <a class="card-cat" href={url(`categories/${post.categorySlug}/`)}>{post.category}</a>
+    <h3 class="card-title" dir="auto"><a href={url(post.url)}>{post.title}</a>{post.featured && <span class="star" title="Featured" aria-label="Featured"> ★</span>}</h3>
+    {row && <p class="card-desc" dir="auto">{post.description}</p>}
+    {row && post.tags.length > 0 && <ul class="card-tags">{post.tags.slice(0, 3).map((t) => <li>#{t.name}</li>)}</ul>}
+    <div class="meta">
+      <time datetime={toIso(post.publishedAt)}>{formatDate(post.publishedAt)}</time>
+      <span>{post.readingMinutes} min</span>
+    </div>
+  </div>
+</li>

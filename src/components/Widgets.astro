@@ -1,0 +1,187 @@
+---
+import { Image, getImage } from 'astro:assets';
+import { SITE } from '../config';
+import { getPosts, getTags, getCategories } from '../lib/posts';
+import { url } from '../lib/url';
+import { dayKey, formatDate, utcLabel } from '../lib/dates';
+import { JP_EVENTS, MOE_DAYS } from '../lib/events';
+
+const posts = await getPosts();
+const tags = (await getTags()).slice(0, 14);
+const cats = await getCategories();
+
+// Pick of the day: deterministic by site-timezone date, so it changes daily; the script re-picks in the visitor's browser using the same rule.
+const today = dayKey(new Date());
+const dayNumber = Math.floor(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10)) / 86400000);
+const pool = await Promise.all(posts.map(async (p) => {
+  const c = p.entry.data.cover;
+  return { t: p.title, u: url(p.url), c: p.category, i: c ? (await getImage({ src: c, width: 320, height: 180, fit: 'cover' })).src : null };
+}));
+const pick = pool.length ? pool[dayNumber % pool.length] : null;
+
+// Calendar data: one entry per publish day (site timezone)
+const days: Record<string, { u: string; t: string; n: number }> = {};
+for (const p of posts) {
+  const k = dayKey(p.publishedAt);
+  if (days[k]) days[k].n++; else days[k] = { u: url(p.url), t: p.title, n: 1 };
+}
+const clockTz = SITE.clockTimezone || SITE.timezone;     // 'local' = the visitor's own zone (filled in by the script)
+const clockLabel = clockTz === 'local' ? 'local time' : utcLabel(new Date(), clockTz); // "UTC", "UTC+3:30" … (script keeps it current)
+---
+<aside class="side side-right" aria-label="Widgets" transition:persist="widgets">
+  {pick && (
+    <section class="widget fr-pink potd" aria-labelledby="potd-h">
+      <h2 class="tab-label" id="potd-h">pick of the day</h2>
+      <a class="potd-link" id="potd" href={pick.u} data-day={dayNumber}>
+        <span class="potd-img">{pick.i ? <img src={pick.i} alt="" width="320" height="180" loading="lazy" /> : <span class="ph ph-0">{[...pick.t][0]}</span>}</span>
+        <span class="potd-title" dir="auto">{pick.t}</span>
+      </a>
+      <script type="application/json" id="potd-data" set:html={JSON.stringify(pool)}></script>
+    </section>
+  )}
+
+  <section class="widget fr-blue theme-w" aria-label="Theme">
+    <h2 class="tab-label">day / night</h2>
+    <button class="sw" id="bulb" type="button" aria-pressed="false" aria-label="Toggle dark mode" title="Click to switch day / night"></button>
+    <div class="theme-label"><span class="day-t">☀ DAY MODE</span><span class="night-t">☾ NIGHT MODE</span></div>
+    <div class="theme-hint"><span class="day-t">click to fall asleep ( ˘ω˘ ) zzz</span><span class="night-t">click to wake up ( ・ω・)ﾉ</span></div>
+  </section>
+
+  <section class="widget fr-mint clock-w" aria-label="Clock" data-tz={SITE.timezone} data-clock-tz={clockTz}>
+    <h2 class="tab-label" id="clock-label">{clockLabel}</h2>
+    <div class="clock" id="clock" aria-live="off">--:--</div>
+    <div class="clock-date" id="clock-date"></div>
+  </section>
+
+  <section class="widget cal-w" aria-label="Calendar">
+    <h2 class="tab-label">calendar</h2>
+    <div class="cal-head">
+      <span id="cal-title">Calendar</span>
+      <span><button type="button" id="cal-prev" aria-label="Previous month"><img src={url('px/c-l.png')} alt="" /></button><button type="button" id="cal-next" aria-label="Next month"><img src={url('px/c-r.png')} alt="" /></button></span>
+    </div>
+    <div class="cal-grid" id="cal" data-tz={SITE.timezone}></div>
+    <script type="application/json" id="cal-data" set:html={JSON.stringify(days)}></script>
+    <script type="application/json" id="cal-events" set:html={JSON.stringify(JP_EVENTS)}></script>
+    <div class="cal-legend"><span><i style="background:#ffc7de"></i>post</span><span><i style="background:#4cc3f0"></i>記念日</span><span><i style="background:#ff5a7a"></i>祝日</span><span><i style="background:#ffd23f"></i>萌え</span></div>
+    <div class="cal-today" id="cal-today"></div>
+    <ul class="cal-list" id="cal-list"></ul>
+  </section>
+
+  <section class="widget fr-lemon" aria-label="Moe days">
+    <h2 class="tab-label">萌え days ♡</h2>
+    <ul class="moe-list">{MOE_DAYS.map((e) => <li><b>{String(e.m).padStart(2, '0')}/{String(e.d).padStart(2, '0')}</b><span>{e.name}</span></li>)}</ul>
+  </section>
+
+  {cats.length > 0 && (
+    <section class="widget fr-mint" aria-labelledby="w-cats">
+      <h2 class="tab-label" id="w-cats">Categories</h2>
+      <ul class="chips">{cats.map((c) => <li><a class="chip" href={url(`categories/${c.slug}/`)}>{c.name} <span class="n">{c.count}</span></a></li>)}</ul>
+    </section>
+  )}
+  {tags.length > 0 && (
+    <section class="widget fr-lav" aria-labelledby="w-tags">
+      <h2 class="tab-label" id="w-tags">Tags</h2>
+      <ul class="chips">{tags.map((t) => <li><a class="chip" href={url(`tags/${t.slug}/`)}>#{t.name}</a></li>)}</ul>
+    </section>
+  )}
+  <a class="rss-btn" href={url('rss.xml')}>◉ RSS feed</a>
+</aside>
+
+<script>
+  const root = document.documentElement;
+  const $ = (id: string) => document.getElementById(id)!;
+  const TZ = ($('clock').closest('[data-tz]') as HTMLElement).dataset.tz!;
+
+  // ── Day/night switch: pixel "wipe" animation, theme swaps behind it
+  const bulb = $('bulb');
+  const sync = () => bulb.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  sync();
+  const wipe = document.createElement('div'); wipe.id = 'wipe'; document.body.appendChild(wipe);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const applyTheme = (next: string) => { root.dataset.theme = next; if (next === 'dark') root.style.removeProperty('--bg-custom'); try { localStorage.setItem('theme', next); } catch {} sync(); };
+  document.addEventListener('astro:after-swap', sync);
+  bulb.addEventListener('click', () => {
+    if (root.dataset.forceTheme) { bulb.classList.add('pull'); setTimeout(() => bulb.classList.remove('pull'), 300); return; } // e.g. the 404 void only has night
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    bulb.classList.add('pull'); setTimeout(() => bulb.classList.remove('pull'), 300);
+    if (still) { applyTheme(next); return; }
+    wipe.dataset.to = next; wipe.classList.remove('go'); void wipe.offsetWidth; wipe.classList.add('go');
+    setTimeout(() => applyTheme(next), 400);      // swap while the screen is covered
+    setTimeout(() => wipe.classList.remove('go'), 1000);
+  });
+
+  // ── Clock: SITE.clockTimezone (default = site timezone; 'local' = the visitor's own). The title is "UTC", "UTC+1", "UTC+3:30" …
+  const CTZ_RAW = ($('clock').closest('[data-clock-tz]') as HTMLElement).dataset.clockTz || TZ;
+  const CTZ = CTZ_RAW === 'local' ? undefined : CTZ_RAW;
+  const tf = new Intl.DateTimeFormat('en-GB', { timeZone: CTZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const df = new Intl.DateTimeFormat('en-GB', { timeZone: CTZ, weekday: 'long', day: 'numeric', month: 'long' });
+  const pf = new Intl.DateTimeFormat('en-CA', { timeZone: CTZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const offsetLabel = (d: Date) => {
+    const p: Record<string, string> = {};
+    for (const x of pf.formatToParts(d)) p[x.type] = x.value;
+    const off = Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(d.getTime() / 1000) * 1000) / 60000);
+    if (!off) return 'UTC';
+    const a = Math.abs(off), m = a % 60;
+    return `UTC${off > 0 ? '+' : '-'}${Math.floor(a / 60)}${m ? ':' + String(m).padStart(2, '0') : ''}`;
+  };
+  const tick = () => { const d = new Date(); $('clock').textContent = tf.format(d); $('clock-date').textContent = df.format(d); $('clock-label').textContent = offsetLabel(d); };
+  tick(); setInterval(tick, 1000);
+
+  // ── Pick of the day (same rule as the build, but with the visitor's current day)
+  const potd = document.getElementById('potd') as HTMLAnchorElement | null;
+  const key = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); // YYYY-MM-DD
+  const today = key(new Date());
+  if (potd) {
+    const pool = JSON.parse($('potd-data').textContent || '[]');
+    const [y, m, d] = today.split('-').map(Number);
+    const n = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+    if (pool.length && String(n) !== potd.dataset.day) {
+      const p = pool[n % pool.length];
+      potd.href = p.u;
+      potd.querySelector('.potd-title')!.textContent = p.t;
+      const box = potd.querySelector('.potd-img')!;
+      box.innerHTML = p.i ? `<img src="${p.i}" alt="" width="320" height="180" loading="lazy">` : `<span class="ph ph-0">${[...p.t][0]}</span>`;
+    }
+  }
+
+  // ── Calendar: posts (pink), Japanese anniversaries (blue), holidays (red), moe days (yellow)
+  const data: Record<string, { u: string; t: string; n: number }> = JSON.parse($('cal-data').textContent || '{}');
+  const events: { m: number; d: number; name: string; kind: 'hol' | 'ev' | 'moe' }[] = JSON.parse($('cal-events').textContent || '[]');
+  const grid = $('cal');
+  let [cy, cm] = today.split('-').map(Number); // cm: 1-12
+  const [ty, tm, td] = today.split('-').map(Number);
+  const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const esc = (s: string) => s.replace(/"/g, '&quot;');
+  const on = (m: number, d: number) => events.filter((e) => e.m === m && e.d === d);
+  function draw() {
+    $('cal-title').textContent = `${names[cm - 1].slice(0, 3)} ${cy} · ${cm}月`;
+    const first = new Date(Date.UTC(cy, cm - 1, 1)).getUTCDay();
+    const dim = new Date(Date.UTC(cy, cm, 0)).getUTCDate();
+    let h = ['日','月','火','水','木','金','土'].map((d, i) => `<span class="dow${i === 0 ? ' su' : i === 6 ? ' sa' : ''}">${d}</span>`).join('');
+    for (let i = 0; i < first; i++) h += '<span></span>';
+    for (let d = 1; d <= dim; d++) {
+      const k = `${cy}-${pad(cm)}-${pad(d)}`;
+      const e = data[k], evs = on(cm, d), wd = (first + d - 1) % 7;
+      const kinds = evs.map((x) => x.kind);
+      const dot = kinds.includes('hol') ? ' hol' : kinds.includes('moe') ? ' moe' : kinds.length ? ' ev' : '';
+      const cls = `day${e ? ' has' : ''}${dot}${wd === 0 ? ' su' : wd === 6 ? ' sa' : ''}${k === today ? ' today' : ''}`;
+      const tip = esc([...(e ? [e.t] : []), ...evs.map((x) => x.name)].join(' · '));
+      h += e ? `<a class="${cls}" href="${e.u}" title="${tip}">${d}</a>` : `<span class="${cls}" title="${tip}">${d}</span>`;
+    }
+    grid.innerHTML = h;
+    // month list
+    const list = events.filter((e) => e.m === cm).sort((a, b) => a.d - b.d);
+    $('cal-list').innerHTML = list.map((e) => `<li><b>${pad(e.m)}/${pad(e.d)}</b><span>${e.name}</span></li>`).join('');
+  }
+  // "today" box: today's anniversaries + the next one
+  (function () {
+    const todays = on(tm, td).map((e) => e.name);
+    const after = events.map((e) => ({ e, t: Date.UTC(ty + ((e.m < tm || (e.m === tm && e.d <= td)) ? 1 : 0), e.m - 1, e.d) })).sort((a, b) => a.t - b.t)[0];
+    const dow = ['日','月','火','水','木','金','土'][new Date(Date.UTC(ty, tm - 1, td)).getUTCDay()];
+    $('cal-today').innerHTML = `<b>${tm}/${td} (${dow})</b> ${todays.length ? todays.join(' · ') : '今日は静かな日 ♡'}` + (after ? `<br><span style="color:var(--link)">▶ ${after.e.m}/${after.e.d} ${after.e.name}</span>` : '');
+  })();
+  $('cal-prev').addEventListener('click', () => { cm--; if (cm < 1) { cm = 12; cy--; } draw(); });
+  $('cal-next').addEventListener('click', () => { cm++; if (cm > 12) { cm = 1; cy++; } draw(); });
+  draw();
+</script>

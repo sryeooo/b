@@ -1,0 +1,99 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url';
+import { SITE } from '../config';
+---
+<Base title="Search" description="Search every article by title, description, tags and text." path="search/" noindex>
+  <div class="page-top"><h1 class="page-title">Search</h1><span class="count" id="scount" aria-live="polite">Type to search.</span></div>
+  <form class="search-box" role="search" id="sform" onsubmit="return false">
+    <label class="sr-only" for="sq">Search articles</label>
+    <input id="sq" type="search" placeholder="Search titles, tags and text…" autocomplete="off" />
+  </form>
+  <ul class="cards compact" id="results" data-src={url('search.json')} data-per-page={SITE.searchPerPage}></ul>
+  <nav class="pagination" id="pager" aria-label="Pagination"></nav>
+  <noscript><p class="empty">Search needs JavaScript. You can still browse the <a href={url('archive/')}>archive</a>.</p></noscript>
+</Base>
+
+<script>
+  import { onPage, drawPager } from '../scripts/pager';
+  interface Doc { t: string; d: string; u: string; c: string; cs: string; g: string[]; date: string; x: string }
+  function init() {
+  const input = document.getElementById('sq') as HTMLInputElement | null;
+  if (!input || input.dataset.ready) return;
+  input.dataset.ready = '1';
+  const out = document.getElementById('results')!;
+  const count = document.getElementById('scount')!;
+  const pager = document.getElementById('pager')!;
+  const per = +out.dataset.perPage!;
+  const src = out.dataset.src!;
+  let items: string[] = [], page = 1;
+  const show = () => {
+    const pages = Math.max(1, Math.ceil(items.length / per)); page = Math.min(page, pages);
+    out.innerHTML = items.slice((page - 1) * per, page * per).join('');
+    drawPager(pager, page, pages, (p) => { page = p; show(); });
+  };
+  const base = src.replace(/search\.json$/, '');
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '&quot;': '&quot;' } as any)[c] ?? '&quot;');
+  const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // 1) Pagefind (full-text index generated at build time). 2) Fallback: small JSON index (used in `npm run dev`).
+  let pf: any = null, pfTried = false;
+  async function getPagefind() {
+    if (pfTried) return pf; pfTried = true;
+    try { pf = await import(/* @vite-ignore */ `${base}pagefind/pagefind.js`); await pf.options?.({ baseUrl: base }); await pf.init?.(); } catch { pf = null; }
+    return pf;
+  }
+  let docs: Doc[] | null = null;
+  async function load() { if (!docs) docs = await (await fetch(src)).json(); return docs!; }
+  const hl = (text: string, terms: string[]) => { const e = esc(text); return terms.length ? e.replace(new RegExp(`(${terms.map(rx).join('|')})`, 'gi'), '<mark>$1</mark>') : e; };
+  const snippet = (x: string, terms: string[]) => {
+    const low = x.toLowerCase(); let i = -1;
+    for (const t of terms) { i = low.indexOf(t); if (i >= 0) break; }
+    if (i < 0) return ''; const s = Math.max(0, i - 60);
+    return (s ? '…' : '') + x.slice(s, s + 170) + '…';
+  };
+  const card = (href: string, title: string, desc: string, extra = '') =>
+    `<li class="card"><div class="card-body"><h3 class="card-title" dir="auto"><a href="${href}">${title}</a></h3><p class="card-desc" dir="auto">${desc}</p>${extra}</div></li>`;
+
+  async function run() {
+    const raw = input.value.trim(), q = raw.toLowerCase();
+    history.replaceState(history.state, '', location.pathname + (q ? `?q=${encodeURIComponent(raw)}` : ''));
+    page = 1;
+    if (!q) { items = []; show(); count.textContent = 'Type to search.'; return; }
+    const engine = await getPagefind();
+    if (engine) {
+      const res = await engine.search(raw);
+      const data = await Promise.all(res.results.slice(0, 30).map((r: any) => r.data()));
+      count.textContent = `${res.results.length} ${res.results.length === 1 ? 'result' : 'results'} for “${raw}”`;
+      items = data.map((d: any) => {
+        const href = base !== '/' && !d.url.startsWith(base) ? base.replace(/\/$/, '') + d.url : d.url;
+        return card(href, esc(d.meta?.title ?? d.url), d.excerpt); // excerpt already contains <mark> highlights
+      });
+      show();
+      return;
+    }
+    const terms = q.split(/\s+/);
+    const scored = (await load()).map((d) => {
+      let score = 0;
+      for (const t of terms) {
+        const hit = (d.t.toLowerCase().includes(t) ? 10 : 0) + (d.g.some((g) => g.toLowerCase().includes(t)) ? 6 : 0) + (d.c.toLowerCase().includes(t) ? 4 : 0) + (d.d.toLowerCase().includes(t) ? 3 : 0) + (d.x.toLowerCase().includes(t) ? 1 : 0);
+        if (!hit) return { d, score: 0 };
+        score += hit;
+      }
+      return { d, score };
+    }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score || b.d.date.localeCompare(a.d.date));
+    count.textContent = `${scored.length} ${scored.length === 1 ? 'result' : 'results'} for “${raw}”`;
+    items = scored.slice(0, 50).map(({ d }) => {
+      const sn = snippet(d.x, terms);
+      return card(`${base}${d.u}`, hl(d.t, terms), hl(d.d, terms),
+        (sn ? `<p class="card-desc" dir="auto" style="font-size:.88rem">${hl(sn, terms)}</p>` : '') + `<div class="meta"><span>${esc(d.date.slice(0, 10))}</span>${d.g.map((g) => `<span>#${esc(g)}</span>`).join('')}</div>`);
+    });
+    show();
+  }
+
+  input.value = new URLSearchParams(location.search).get('q') ?? '';
+  input.addEventListener('input', run);
+  if (input.value) run(); else input.focus();
+  }
+  onPage(init);
+</script>

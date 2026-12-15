@@ -1,0 +1,28 @@
+---
+import { SITE } from '../config';
+import { getPosts } from '../lib/posts';
+import { url } from '../lib/url';
+import { formatDate, dayKey } from '../lib/dates';
+const posts = await getPosts();
+const log = posts
+  .map((p) => {
+    const changed = dayKey(p.updatedAt) !== dayKey(p.publishedAt);
+    return { p, when: changed ? p.updatedAt : p.publishedAt, kind: changed ? 'updated' : 'new' };
+  })
+  .sort((a, b) => +b.when - +a.when)
+  .slice(0, SITE.updateLogCount);
+---
+<aside class="side side-left-bottom" aria-label="Update log">
+  <details class="widget fr-lav updates" open>
+    <summary><span>Update Log</span><span class="caret" aria-hidden="true">⌃</span></summary>
+    <ol class="log">
+      {log.length === 0 && <li>Nothing yet ♡</li>}
+      {log.map(({ p, when, kind }) => (
+        <li>
+          <a href={url(p.url)} dir="auto">{p.title}</a>
+          <span class="log-meta"><b class={`kind ${kind}`}>{kind}</b> ★ {formatDate(when)}</span>
+        </li>
+      ))}
+    </ol>
+  </details>
+</aside>

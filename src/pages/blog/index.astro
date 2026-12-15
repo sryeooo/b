@@ -1,0 +1,104 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostCard from '../../components/PostCard.astro';
+import { SITE } from '../../config';
+import { getPosts, getCategories, getTags } from '../../lib/posts';
+import { url } from '../../lib/url';
+
+const posts = await getPosts();
+const cats = await getCategories();
+const tags = await getTags();
+---
+<Base title="Blog" description={`All ${posts.length} articles — search, filter and sort.`} path="blog/">
+  <div class="page-top">
+    <h1 class="page-title">Blog</h1>
+    <span class="count" id="count" aria-live="polite">{posts.length} {posts.length === 1 ? 'article' : 'articles'}</span>
+  </div>
+
+  <form class="toolbar" id="toolbar" role="search" aria-label="Filter articles" onsubmit="return false">
+    <div class="tb-search">
+      <label class="sr-only" for="f-q">Search articles</label>
+      <input id="f-q" type="search" placeholder="Search articles by title, text or tag…" autocomplete="off" />
+      <button class="tb-clear" id="reset" type="button" hidden aria-label="Clear filters" title="Clear filters">✕</button>
+    </div>
+    <div class="tb-filters">
+      <label class="sr-only" for="f-cat">Category</label>
+      <select id="f-cat"><option value="">All categories</option>{cats.map((c) => <option value={c.slug}>{c.name} ({c.count})</option>)}</select>
+      <label class="sr-only" for="f-tag">Tag</label>
+      <select id="f-tag"><option value="">All tags</option>{tags.map((t) => <option value={t.slug}>#{t.name} ({t.count})</option>)}</select>
+      <label class="sr-only" for="f-sort">Sort</label>
+      <select id="f-sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title (A–Z)</option></select>
+      <div class="view-toggle" role="group" aria-label="Layout">
+        <button type="button" data-view="grid" aria-pressed="true" title="Grid view">▦</button>
+        <button type="button" data-view="list" aria-pressed="false" title="List view">☰</button>
+      </div>
+    </div>
+  </form>
+
+  <ul class="cards" id="cards" data-per-page={SITE.postsPerPage}>
+    {posts.map((p, i) => <PostCard post={p} eager={i < 4} row />)}
+  </ul>
+  <p class="empty" id="none" hidden>No articles match your filters.</p>
+  <nav class="pagination" id="pager" aria-label="Pagination"></nav>
+</Base>
+
+<script>
+  import { onPage, drawPager, setQuery } from '../../scripts/pager';
+  // Runs in the browser over the already-rendered cards: no backend, and the page works (unfiltered) without JS.
+  function init() {
+    const list = document.getElementById('cards') as HTMLUListElement | null;
+    if (!list || list.dataset.ready) return;
+    list.dataset.ready = '1';
+    const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const cards = [...list.children] as HTMLElement[];
+    const per = +list.dataset.perPage!;
+    const q = $<HTMLInputElement>('f-q'), cat = $<HTMLSelectElement>('f-cat'), tag = $<HTMLSelectElement>('f-tag'), sort = $<HTMLSelectElement>('f-sort');
+    const count = $('count'), none = $('none'), pager = $('pager'), reset = $('reset');
+    let view = 'grid', page = 1;
+
+    const params = new URLSearchParams(location.search);
+    q.value = params.get('q') ?? ''; cat.value = params.get('cat') ?? ''; tag.value = params.get('tag') ?? '';
+    sort.value = params.get('sort') ?? 'new'; view = params.get('view') === 'list' ? 'list' : 'grid'; page = Math.max(1, +(params.get('page') ?? 1) || 1);
+    if (![...sort.options].some((o) => o.value === sort.value)) sort.value = 'new';
+
+    const cmp: Record<string, (a: HTMLElement, b: HTMLElement) => number> = {
+      new: (a, b) => +b.dataset.date! - +a.dataset.date! || a.dataset.title!.localeCompare(b.dataset.title!),
+      old: (a, b) => +a.dataset.date! - +b.dataset.date! || a.dataset.title!.localeCompare(b.dataset.title!),
+      title: (a, b) => a.dataset.title!.localeCompare(b.dataset.title!, undefined, { sensitivity: 'base' }),
+    };
+
+    function render(resetPage = false) {
+      if (resetPage) page = 1;
+      const terms = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const match = cards.filter((c) =>
+        (!cat.value || c.dataset.cat === cat.value) &&
+        (!tag.value || (c.dataset.tags ?? '').split(' ').includes(tag.value)) &&
+        terms.every((t) => c.dataset.search!.includes(t)));
+      match.sort(cmp[sort.value]);
+      const pages = Math.max(1, Math.ceil(match.length / per));
+      page = Math.min(page, pages);
+      const shown = new Set(match.slice((page - 1) * per, page * per));
+      cards.forEach((c) => { c.hidden = !shown.has(c); });
+      match.forEach((c) => list!.appendChild(c));
+      cards.filter((c) => !shown.has(c)).forEach((c) => list!.appendChild(c));
+      list!.classList.toggle('list', view === 'list');
+      document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      const filtered = !!(q.value.trim() || cat.value || tag.value);
+      count.textContent = filtered ? `${match.length} of ${cards.length} articles` : `${match.length} ${match.length === 1 ? 'article' : 'articles'}`;
+      none.hidden = match.length > 0; reset.hidden = !filtered;
+      drawPager(pager, page, pages, (p) => { page = p; render(); });
+
+      const out = new URLSearchParams();
+      if (q.value.trim()) out.set('q', q.value.trim()); if (cat.value) out.set('cat', cat.value); if (tag.value) out.set('tag', tag.value);
+      if (sort.value !== 'new') out.set('sort', sort.value); if (view !== 'grid') out.set('view', view); if (page > 1) out.set('page', String(page));
+      setQuery(out);
+    }
+
+    [cat, tag, sort].forEach((el) => el.addEventListener('change', () => render(true)));
+    q.addEventListener('input', () => render(true));
+    document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view!; render(); }));
+    reset.addEventListener('click', () => { q.value = ''; cat.value = ''; tag.value = ''; render(true); });
+    render();
+  }
+  onPage(init);
+</script>

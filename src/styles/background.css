@@ -1,0 +1,33 @@
+/* ════════════════════════════════════════════════════════════════
+   SITE BACKGROUND — this is the ONLY file you need to edit to change it.
+
+   To use your own moe background:
+   1. Put your image in  public/backgrounds/  (e.g. my-bg.png / .webp / .svg)
+   2. Change --site-bg-image below to  url('/backgrounds/my-bg.png')
+   3. Pick how it fills the page:
+        • tiled pattern  → --site-bg-size: 160px 160px;  --site-bg-repeat: repeat;
+        • one big picture→ --site-bg-size: cover;        --site-bg-repeat: no-repeat;  --site-bg-attachment: fixed;
+   --site-bg-color shows behind (and through) transparent images.
+   Use a second image for dark mode (or the same one). Colours below are the
+   pastel defaults.
+   ════════════════════════════════════════════════════════════════ */
+:root {
+  --site-bg-color: #ffeaf3;
+  --site-bg-image: url('/backgrounds/default.svg');
+  --site-bg-size: 160px 160px;
+  --site-bg-repeat: repeat;
+  --site-bg-position: top left;
+  --site-bg-attachment: scroll;
+}
+:root[data-theme='dark'] {
+  --site-bg-color: #221a38;
+  --site-bg-image: url('/backgrounds/default-dark.svg');
+}
+body {
+  background-color: var(--bg-custom, var(--site-bg-color));
+  background-image: var(--site-bg-image);
+  background-size: var(--site-bg-size);
+  background-repeat: var(--site-bg-repeat);
+  background-position: var(--site-bg-position);
+  background-attachment: var(--site-bg-attachment);
+}

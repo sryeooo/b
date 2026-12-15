@@ -1,0 +1,35 @@
+---
+import { url } from '../lib/url';
+const cur = Astro.url.pathname;
+const isCur = (p: string) => (p === '' ? cur === url('') : cur.startsWith(url(p)));
+const items = [
+  { label: 'Home', path: '', c: 'pink', i: 'heart' }, { label: 'Blog', path: 'blog/', c: 'yellow', i: 'note' }, { label: 'Categories', path: 'categories/', c: 'green', i: 'star' },
+  { label: 'Tags', path: 'tags/', c: 'lav', i: 'sakura' }, { label: 'Archive', path: 'archive/', c: 'blue', i: 'spark' }, { label: 'About', path: 'about/', c: 'peach', i: 'cat' },
+];
+---
+<aside class="side side-left-top" aria-label="Menu">
+  <audio id="click-sound" src={url('files/button-sound-chobits.mp3')} preload="none"></audio>
+  <nav class="widget fr-pink menu-w no-copy" aria-label="Main">
+    <h2 class="menu-title">★ menu ★</h2>
+    <ul class="menu-list">
+      {items.map((n) => <li><a class={`menu-btn c-${n.c}`} href={url(n.path)} draggable="false" aria-current={isCur(n.path) ? 'page' : undefined}><img src={url(`px/i-${n.i}.png`)} alt="" width="21" height="18" />{n.label}</a></li>)}
+    </ul>
+  </nav>
+  <form class="widget fr-blue search-w" role="search" action={url('search/')} method="get">
+    <label class="sr-only" for="navSearch">Search articles</label>
+    <input id="navSearch" type="search" name="q" placeholder="Search…" autocomplete="off" />
+    <button class="search-go" type="submit" aria-label="Search"><img src={url('px/c-search.png')} alt="" /></button>
+  </form>
+
+</aside>
+
+<script>
+  // soft click sound on menu buttons (event delegation: the menu is re-rendered on every page change)
+  let snd: HTMLAudioElement | null = null;
+  document.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('.menu-btn');
+    if (!a) return;
+    snd ??= new Audio((document.getElementById('click-sound') as HTMLAudioElement | null)?.getAttribute('src') ?? '');
+    snd.currentTime = 0; snd.play().catch(() => {});
+  });
+</script>
